@@ -1,5 +1,7 @@
 # Ireland Bus Delays
 
+[![Tests](https://github.com/matttptv/ireland-bus-delays/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/matttptv/ireland-bus-delays/actions/workflows/tests.yml)
+
 Which bus routes in Ireland run late, at what time, and where along the way? This project collects live data from the National Transport Authority (NTA) all day, builds its own history of delays and shows it on a website and a public API.
 
 ![Live map of Dublin with a dot for each bus, larger when the bus is later](docs/images/map.jpg)
