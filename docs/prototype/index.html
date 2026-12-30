@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ireland Bus Delays (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@600;800&family=Sofia+Sans:wght@400;600;700&display=swap">
+<style>
+:root {
+  --bottle: #0b3a37; --moss: #2f6f68; --mist: #eef3f1; --ink: #0d2f2d; --soft: #4a6663; --rule: #c9d6d2;
+  --cloth: #171a19; --lamp: #ffd44a; --early: #2b78b8; --on: #b5c6c1; --late: #c8451b;
+  --map-early: #5fb0f0; --map-on: #dfeae6; --map-late: #ff7a45;
+  --sign: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font: 400 1.0625rem/1.5 "Sofia Sans", system-ui, sans-serif; color: var(--ink); background: var(--mist); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
+.below :focus-visible { outline-color: var(--early); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Map: the whole first screen. No base map: every line is the path of a bus route. */
+.hero { position: relative; background: var(--bottle); color: #fff; height: max(44rem, 100svh); overflow: hidden; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+#map.dragging { cursor: grabbing; }
+.top { position: absolute; inset: 0 0 auto; padding: 1.25rem clamp(1rem, 4vw, 3.5rem); display: flex; gap: 1rem 2rem; align-items: baseline; flex-wrap: wrap; pointer-events: none; }
+.top strong { font-size: 1.125rem; margin-right: auto; }
+.top span { color: #b9d2cc; }
+.ask { position: absolute; left: clamp(1rem, 4vw, 3.5rem); top: 50%; transform: translateY(-50%); width: min(30rem, calc(100% - 2rem)); }
+h1 { font: 800 clamp(3.25rem, 6.4vw, 5.75rem)/.9 var(--sign); letter-spacing: -.01em; text-wrap: balance; }
+.ask > p { margin: .9rem 0 1.5rem; color: #cfe0dc; max-width: 26rem; }
+
+/* Destination blind: the printed roll on the front of a bus. */
+.blind { background: var(--cloth); border-radius: .5rem; padding: .45rem; box-shadow: 0 1.2rem 2.5rem rgb(3 22 20 / .5); }
+.window { height: 7.25rem; overflow: hidden; border-radius: .2rem; background: #0c0e0d; position: relative; }
+.window::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#000a, #0000 22%, #0000 78%, #000a); }
+.roll { transition: transform .9s cubic-bezier(.3, .1, .15, 1); }
+.leaf { height: 7.25rem; display: grid; grid-template-columns: auto 1fr; gap: 1.1rem; align-items: center; padding: 0 1.1rem; color: var(--lamp); font-family: var(--sign); border-bottom: 2px solid #2a2f2d; }
+.leaf b { font-weight: 800; font-size: 5.75rem; line-height: 1; letter-spacing: -.02em; }
+.leaf i { font-style: normal; font-weight: 600; font-size: 2.35rem; line-height: 1; color: #fff; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.verdict { min-height: 4.7rem; padding: .85rem .7rem .55rem; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+.verdict button { white-space: nowrap; background: none; border: 0; border-bottom: 2px solid var(--lamp); padding: .15rem 0; cursor: pointer; font-weight: 600; }
+.search { display: flex; margin-top: .9rem; background: #fff; border-radius: .5rem; color: var(--ink); overflow: hidden; }
+.search input { flex: 1; min-width: 0; border: 0; padding: .85rem 1rem; background: none; }
+.search button { border: 0; background: var(--lamp); padding: 0 1.25rem; font-weight: 700; cursor: pointer; }
+.search:focus-within { outline: 3px solid var(--lamp); outline-offset: 2px; } .search input:focus { outline: 0; }
+.places { position: absolute; right: clamp(1rem, 4vw, 3.5rem); bottom: 1.5rem; display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
+.places button { border: 1px solid #5d938b; background: var(--bottle); padding: .4rem .9rem; border-radius: 2rem; cursor: pointer; }
+.places button[aria-pressed=true] { background: #fff; color: var(--ink); border-color: #fff; font-weight: 600; }
+.key { position: absolute; left: clamp(1rem, 4vw, 3.5rem); bottom: 1.6rem; display: flex; gap: .3rem 1.3rem; flex-wrap: wrap; list-style: none; padding: 0; font-size: .95rem; color: #d7e6e2; }
+.key li { display: flex; align-items: center; gap: .45rem; } .key i { border-radius: 50%; flex: none; }
+#tip { position: absolute; pointer-events: none; background: #fff; color: var(--ink); padding: .5rem .75rem; border-radius: .35rem; line-height: 1.3; max-width: 16rem; opacity: 0; z-index: 3; }
+#tip b { font: 800 1.6rem/1 var(--sign); }
+
+.below { padding: clamp(3rem, 7vw, 6rem) clamp(1rem, 4vw, 3.5rem); max-width: 88rem; margin: auto; }
+h2 { font: 800 clamp(2.4rem, 4.5vw, 3.6rem)/.95 var(--sign); text-wrap: balance; }
+.lead { max-width: 42rem; margin: .75rem 0 1.75rem; color: var(--soft); }
+.tools { display: flex; gap: .75rem 1.5rem; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; }
+.tools select { padding: .45rem .7rem; border: 1px solid var(--soft); border-radius: .35rem; background: #fff; }
+.legend { display: flex; gap: .3rem 1.1rem; flex-wrap: wrap; margin-left: auto; } .legend span { display: flex; align-items: center; gap: .4rem; }
+.legend i { width: .85rem; height: .85rem; border-radius: 2px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; color: var(--soft); padding: .5rem .75rem .5rem 0; border-bottom: 2px solid var(--ink); }
+td { padding: .55rem .75rem .55rem 0; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.current { background: #dfe9e6; }
+.plate { display: inline-block; min-width: 4.1rem; padding: .1rem .55rem; text-align: center; background: var(--cloth); color: var(--lamp); font: 800 1.9rem/1.15 var(--sign); border-radius: .2rem; border: 0; cursor: pointer; }
+.bar { display: flex; gap: 2px; height: 1.15rem; min-width: 12rem; } .bar i { min-width: 1px; } .bar i:last-child { border-radius: 0 4px 4px 0; } .bar i:first-child { border-radius: 4px 0 0 4px; }
+.more { margin-top: 1.25rem; background: none; border: 0; border-bottom: 2px solid var(--ink); padding: .2rem 0; font-weight: 600; cursor: pointer; }
+
+.route { background: #fff; }
+.route-head { display: flex; gap: 1rem 1.5rem; align-items: center; flex-wrap: wrap; } .route-head .plate { font-size: 4.5rem; min-width: 8rem; cursor: default; padding: 0 1rem; border-radius: .35rem; }
+.route-head p { color: var(--soft); }
+h3 { font-size: 1.25rem; font-weight: 700; margin: 2.5rem 0 .25rem; } h3 + p { color: var(--soft); max-width: 44rem; margin-bottom: 1rem; }
+.scroll { overflow-x: auto; } svg text { font-family: "Sofia Sans", sans-serif; fill: var(--soft); font-size: 14px; } svg .strong { fill: var(--ink); font-weight: 600; }
+.hit:hover + .dot, .hit:focus + .dot { stroke: var(--ink); stroke-width: 3; }
+.read { min-height: 1.6rem; font-weight: 600; }
+
+.truth { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem clamp(2rem, 6vw, 6rem); margin-top: 2rem; }
+.truth p { max-width: 38rem; } .truth h3 { margin-top: 0; }
+.day { display: grid; grid-template-columns: repeat(108, 1fr); gap: 1px; height: 2.75rem; margin-top: 1.5rem; } .day i { background: var(--rule); } .day i.yes { background: var(--bottle); }
+.ticks { display: flex; justify-content: space-between; color: var(--soft); }
+footer { background: var(--bottle); color: #cfe0dc; padding: 2rem clamp(1rem, 4vw, 3.5rem); }
+
+@media (max-width: 52rem) {
+  .hero { height: auto; display: flex; flex-direction: column; } .top { position: static; }
+  .ask { position: static; transform: none; width: auto; padding: 1rem; } #map { position: relative; inset: auto; height: 30rem; order: 3; }
+  .places { position: static; order: 4; padding: .75rem 1rem 0; justify-content: flex-start; } .key { position: static; order: 5; padding: 1rem; }
+  .window, .leaf { height: 6rem; } .leaf b { font-size: 4.4rem; } .leaf i { font-size: 1.9rem; }
+  .truth { grid-template-columns: 1fr; } .legend { margin-left: 0; }
+  thead { display: none; } tbody tr { display: grid; grid-template-columns: auto 1fr auto; gap: .2rem .9rem; padding: .8rem 0; border-bottom: 1px solid var(--rule); align-items: center; }
+  td { border: 0; padding: 0; } td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; } td.trips { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .roll { transition: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <canvas id="map" role="img" aria-label="Map of Ireland drawn by bus routes, with the position of every bus"></canvas>
+  <div class="top"><strong>Ireland Bus Delays</strong><span id="stamp"></span></div>
+  <div class="ask">
+    <h1>Is your bus running late?</h1>
+    <p id="intro"></p>
+    <div class="blind">
+      <div class="window" aria-hidden="true"><div class="roll" id="roll"></div></div>
+      <div class="verdict"><p id="verdict" aria-live="polite"></p><button id="open">See the route</button></div>
+    </div>
+    <form class="search" id="search">
+      <label class="sr" for="q">Route number or destination</label>
+      <input id="q" list="names" placeholder="Route number or place, like 39A" autocomplete="off"><datalist id="names"></datalist>
+      <button>Find</button>
+    </form>
+  </div>
+  <ul class="key" id="key"></ul>
+  <div class="places" id="places" role="group" aria-label="Area of the map"></div>
+  <div id="tip"></div>
+</header>
+
+<main>
+  <section class="below" id="ranking">
+    <h2>Which routes run late most often</h2>
+    <p class="lead">Each bar splits the stops a route has made into early, on time and late. On time means up to 1 minute early or 5 minutes late. Both directions are counted together.</p>
+    <div class="tools">
+      <label>Sort by <select id="sort"><option value="late">Most often late</option><option value="on">Most often on time</option><option value="early">Most often early</option><option value="avg">Longest average delay</option></select></label>
+      <div class="legend"><span><i style="background:var(--early)"></i>Early</span><span><i style="background:var(--on)"></i>On time</span><span><i style="background:var(--late)"></i>Late</span></div>
+    </div>
+    <table><thead><tr><th>Route</th><th>Between</th><th>Stops made</th><th class="n">Late</th><th class="n">Average delay</th><th class="n trips">Trips</th></tr></thead><tbody id="rows"></tbody></table>
+    <button class="more" id="more"></button>
+  </section>
+
+  <div class="route"><section class="below" id="route" tabindex="-1"></section></div>
+
+  <section class="below">
+    <h2>How far you can trust this</h2>
+    <div class="truth">
+      <div><h3>What a delay means here</h3><p>The delays are estimates from the National Transport Authority, not measurements made by this site. A stop only counts after the bus has passed it. Buses without tracking are left out instead of being shown as on time.</p><h3 style="margin-top:1.5rem">Which buses report delays</h3><p>Dublin Bus, Go-Ahead Ireland and the Waterford city buses. Most other Bus Éireann buses share only their position, so they are on the map but not in the ranking.</p></div>
+      <div><h3>How much of the day was recorded</h3><p id="coverage"></p><div class="day" id="day" role="img"></div><div class="ticks"><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>
+    </div>
+  </section>
+</main>
+<footer>Bus data by the National Transport Authority, CC BY 4.0. Prototype with real data. The API is not connected yet.</footer>
+
+<script src="data.js"></script>
+<script>
+const D = window.DATA, $ = id => document.getElementById(id), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const esc = text => String(text ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const share = (part, r) => Math.round(100 * part / r.stops);
+const minutes = s => { const m = Math.round(Math.abs(s) / 60); return m === 0 ? "on schedule" : `${m} min ${s < 0 ? "early" : "late"}`; };
+let current = D.routes[0], sortBy = "late", showAll = false;
+
+// ---------- first screen
+const [trips, stops, early, on, late] = D.totals;
+$("stamp").textContent = `Updated at ${D.updated}, 30 December 2026`;
+$("intro").textContent = `${D.buses.length.toLocaleString("en-IE")} buses are on the map. Today, ${Math.round(100 * late / stops)}% of the stops recorded were reached more than 5 minutes late.`;
+$("names").innerHTML = D.routes.map(r => `<option value="${esc(r.name)}">${esc(r.long)}</option>`).join("");
+
+let leaves = 0;
+function rollTo(route) {
+  const roll = $("roll");
+  roll.insertAdjacentHTML("beforeend", `<div class="leaf"><b>${esc(route.name)}</b><i>${esc(route.sign)}</i></div>`);
+  roll.style.transform = `translateY(-${100 * leaves / (leaves + 1)}%)`;
+  leaves++;
+  $("verdict").textContent = `Late at ${share(route.late, route)}% of its stops today. On average, ${minutes(route.avg)}.`;
+  $("open").hidden = false;
+}
+function choose(route, scroll) {
+  if (route !== current || !leaves) { current = route; rollTo(route); drawRoute(); drawRows(); paint(); }
+  if (scroll) { $("route").scrollIntoView({ behavior: still ? "auto" : "smooth" }); $("route").focus({ preventScroll: true }); }
+}
+$("open").onclick = () => choose(current, true);
+$("search").onsubmit = event => {
+  event.preventDefault();
+  const q = $("q").value.trim().toLowerCase();
+  if (!q) return;
+  const found = D.routes.find(r => r.name.toLowerCase() === q) || D.routes.find(r => `${r.sign} ${r.long}`.toLowerCase().includes(q));
+  if (found) return choose(found);
+  $("verdict").textContent = `No route called "${$("q").value.trim()}" with enough trips today. Try 39A, 16 or G2.`;
+  $("open").hidden = true;
+};
+
+// ---------- map
+const canvas = $("map"), pen = canvas.getContext("2d"), css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const X = lon => lon * 0.6;
+const lines = D.lines.map(([route, flat]) => {
+  let x = 0, y = 0; const path = new Path2D();
+  for (let i = 0; i < flat.length; i += 2) { x += flat[i]; y += flat[i + 1]; path[i ? "lineTo" : "moveTo"](X(x / 1e4), -y / 1e4); }
+  return { route, path };
+});
+const AREAS = { Dublin: [-6.29, 53.345, .36], Waterford: [-7.11, 52.245, .13], Ireland: [-8.1, 53.35, 4.2] };
+const TOWNS = [["Dublin", -6.26, 53.35], ["Cork", -8.47, 51.9], ["Galway", -9.05, 53.27], ["Limerick", -8.63, 52.66], ["Waterford", -7.11, 52.26], ["Sligo", -8.47, 54.27], ["Letterkenny", -7.73, 54.95], ["Athlone", -7.94, 53.42], ["Tralee", -9.7, 52.27], ["Dundalk", -6.4, 54]];
+let view = AREAS.Dublin.slice(), size = {}, shown = [];
+const wide = () => innerWidth > 832;
+function place() {  // keeps the map clear of the text on wide screens
+  const scale = Math.min(size.h / view[2], (wide() ? size.w * .55 : size.w) / (view[2] * .62));
+  return { scale, x: size.w * (wide() ? .7 : .5) - X(view[0]) * scale, y: size.h * .5 + view[1] * scale };
+}
+const looks = delay => delay == null ? ["none", 2] : delay < -60 ? ["early", 3.2] : delay <= 300 ? ["on", 2.6] : ["late", Math.min(3.4 + delay / 220, 9)];
+function paint() {
+  const { scale, x, y } = place(), ratio = size.ratio, close = view[2] < 1;
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0); pen.clearRect(0, 0, size.w, size.h);
+  pen.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * x, ratio * y);
+  pen.lineJoin = "round"; pen.strokeStyle = css("--moss"); pen.lineWidth = (close ? 1.3 : .9) / scale;
+  lines.forEach(line => pen.stroke(line.path));
+  pen.strokeStyle = css("--lamp"); pen.lineWidth = 3 / scale;
+  lines.filter(line => line.route === current.id).forEach(line => pen.stroke(line.path));
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const colors = { none: "#6fa29a", early: css("--map-early"), on: css("--map-on"), late: css("--map-late") };
+  shown = D.buses.map(bus => ({ bus, x: X(bus[1]) * scale + x, y: -bus[0] * scale + y, look: looks(bus[2]) })).sort((a, b) => a.look[1] - b.look[1]);
+  for (const { x, y, look: [kind, r] } of shown) {
+    pen.beginPath(); pen.arc(x, y, r * (close ? 1.35 : .7), 0, 7);
+    pen.lineWidth = 1.2; pen.strokeStyle = kind === "none" ? colors.none : css("--bottle");
+    if (kind !== "none") { pen.fillStyle = colors[kind]; pen.fill(); }
+    pen.stroke();
+  }
+  if (!close) {
+    pen.font = '600 15px "Sofia Sans", sans-serif'; pen.textBaseline = "middle"; pen.lineWidth = 4; pen.strokeStyle = css("--bottle"); pen.fillStyle = "#fff";
+    for (const [name, lon, lat] of TOWNS) {
+      const tx = X(lon) * scale + x, ty = -lat * scale + y, left = lon < -8.8 || name === "Letterkenny";
+      pen.textAlign = left ? "right" : "left"; const at = tx + (left ? -16 : name === "Dublin" ? 34 : 16);
+      if (at < 60 || at > size.w - 60) pen.textAlign = at < 60 ? "left" : "right";
+      pen.strokeText(name, at, ty); pen.fillText(name, at, ty);
+    }
+  }
+}
+function resize() { const box = canvas.getBoundingClientRect(); size = { w: box.width, h: box.height, ratio: Math.min(devicePixelRatio || 1, 2) }; canvas.width = size.w * size.ratio; canvas.height = size.h * size.ratio; paint(); }
+function go(name) {
+  const from = view.slice(), to = AREAS[name], start = performance.now(), time = still ? 1 : 900;
+  document.querySelectorAll("#places button").forEach(b => b.setAttribute("aria-pressed", b.textContent === name));
+  (function step(now) {
+    const t = Math.min(Math.max((now - start) / time, 0), 1), e = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    view = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e, from[2] * (to[2] / from[2]) ** e]; paint();
+    if (t < 1) requestAnimationFrame(step);
+  })(start);
+}
+$("places").innerHTML = Object.keys(AREAS).map(n => `<button aria-pressed="${n === "Dublin"}">${n}</button>`).join("");
+$("places").onclick = event => event.target.matches("button") && go(event.target.textContent);
+$("key").innerHTML = [["Early", "--map-early", 8], ["On time", "--map-on", 7], ["Late, larger means later", "--map-late", 13]].map(([t, c, s]) => `<li><i style="width:${s}px;height:${s}px;background:var(${c})"></i>${t}</li>`).join("") + '<li><i style="width:8px;height:8px;border:1.5px solid #8fbab3"></i>No delay reported</li>';
+let grab = null;
+canvas.onpointerdown = e => { if (e.pointerType === "mouse") { grab = [e.clientX, e.clientY, ...view]; canvas.setPointerCapture(e.pointerId); canvas.classList.add("dragging"); } };
+canvas.onpointerup = canvas.onpointercancel = () => { grab = null; canvas.classList.remove("dragging"); };
+canvas.onpointerleave = () => $("tip").style.opacity = 0;
+canvas.onpointermove = canvas.onclick = e => {
+  if (grab) { const { scale } = place(); view = [grab[2] - (e.clientX - grab[0]) / scale / .6, grab[3] + (e.clientY - grab[1]) / scale, view[2]]; return paint(); }
+  const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, tip = $("tip");
+  let best = null, near = 14; for (const s of shown) { const d = Math.hypot(s.x - x, s.y - y); if (d < near) { near = d; best = s; } }
+  tip.style.opacity = best ? 1 : 0; if (!best) return;
+  const [, , delay, name, sign] = best.bus;
+  tip.innerHTML = name ? `<b>${esc(name)}</b> ${esc(sign)}<br>${delay == null ? "No delay reported yet" : minutes(delay).replace(/^./, c => c.toUpperCase())}` : "Bus without a trip right now";
+  const top = canvas.offsetTop; tip.style.left = Math.min(x + 14, size.w - 230) + "px"; tip.style.top = top + Math.max(y - 64, 4) + "px";
+};
+
+// ---------- ranking
+function drawRows() {
+  const order = { late: r => -r.late / r.stops, on: r => -r.on / r.stops, early: r => -r.early / r.stops, avg: r => -r.avg }[sortBy];
+  const list = [...D.routes].sort((a, b) => order(a) - order(b));
+  $("rows").innerHTML = (showAll ? list : list.slice(0, 12)).map(r => `<tr data-id="${esc(r.id)}" class="${r === current ? "current" : ""}">
+    <td><button class="plate" aria-label="Open route ${esc(r.name)}">${esc(r.name)}</button></td><td>${esc(r.long)}</td>
+    <td><div class="bar" title="${share(r.early, r)}% early, ${share(r.on, r)}% on time, ${share(r.late, r)}% late">${[["early", r.early], ["on", r.on], ["late", r.late]].filter(p => p[1]).map(([c, n]) => `<i style="flex:${n};background:var(--${c})"></i>`).join("")}</div></td>
+    <td class="n"><strong>${share(r.late, r)}%</strong></td><td class="n">${minutes(r.avg)}</td><td class="n trips">${r.trips}</td></tr>`).join("");
+  $("more").textContent = showAll ? "Show the first 12" : `Show all ${list.length} routes`;
+}
+$("rows").onclick = event => { const row = event.target.closest("tr"); if (row) choose(D.routes.find(r => r.id === row.dataset.id), true); };
+$("sort").onchange = event => { sortBy = event.target.value; drawRows(); };
+$("more").onclick = () => { showAll = !showAll; drawRows(); };
+
+// ---------- one route
+function lineChart(r) {
+  const known = r.path.map(p => p[2]).filter(d => d != null), left = 64, h = 230, room = $("route").clientWidth - 2 * parseFloat(getComputedStyle($("route")).paddingLeft), step = Math.min(34, Math.max(16, (room - left - 90 - 12) / r.path.length)), w = left + r.path.length * step + 86;
+  const top = Math.max(600, ...known), low = Math.min(-120, ...known), y = d => 24 + (top - d) / (top - low) * (h - 48), x = i => left + 12 + i * step;
+  const ticks = []; const gap = top - low > 1500 ? 600 : 300; for (let t = Math.ceil(low / gap) * gap; t <= top; t += gap) ticks.push(t);
+  const runs = []; r.path.forEach(([, , d], i) => { if (d == null) return runs.push([]); (runs.at(-1) || (runs.push([]), runs.at(-1))).push(`${x(i)},${y(d)}`); });
+  const worst = r.path.reduce((b, p, i) => p[2] != null && (b < 0 || p[2] > r.path[b][2]) ? i : b, -1);
+  return `<svg width="${w}" height="${h + 34}" role="group" aria-label="Average delay at each stop">
+    <rect x="${left}" y="${y(300)}" width="${r.path.length * step + 12}" height="${y(-60) - y(300)}" fill="#e6eeeb"/><text x="${left + r.path.length * step + 20}" y="${(y(300) + y(-60)) / 2 + 5}">On time</text>
+    ${ticks.map(t => `<line x1="${left}" x2="${left + r.path.length * step + 12}" y1="${y(t)}" y2="${y(t)}" stroke="#d5dfdc"/><text x="${left - 10}" y="${y(t) + 5}" text-anchor="end">${t / 60} min</text>`).join("")}
+    ${runs.map(run => `<polyline points="${run.join(" ")}" fill="none" stroke="var(--ink)" stroke-width="2"/>`).join("")}
+    ${r.path.map(([name, n, d], i) => d == null ? `<circle cx="${x(i)}" cy="${y(0)}" r="3" fill="none" stroke="#8aa09b"/>` : `<rect class="hit" tabindex="0" data-i="${i}" x="${x(i) - step / 2}" y="0" width="${step}" height="${h}" fill="transparent" aria-label="${esc(name)}: ${minutes(d)}"/><circle class="dot" cx="${x(i)}" cy="${y(d)}" r="5" fill="${d > 300 ? "var(--late)" : d < -60 ? "var(--early)" : "#7d9691"}" stroke="#fff" stroke-width="2" pointer-events="none"/>`).join("")}
+    <text class="strong" x="${x(0) - 6}" y="${h + 22}">${esc(r.path[0][0])}</text><text class="strong" x="${x(r.path.length - 1) + 6}" y="${h + 22}" text-anchor="end">${esc(r.path.at(-1)[0])}</text></svg>
+    ${worst < 0 ? "" : `<span class="sr">Longest delay at ${esc(r.path[worst][0])}</span>`}`;
+}
+function hourChart(r) {
+  const hours = Array.from({ length: 18 }, (_, i) => i + 6), step = 46, h = 170;
+  return `<svg width="${hours.length * step + 50}" height="${h + 30}" role="img" aria-label="Share of late stops by hour">
+    <defs><pattern id="gap" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="7" stroke="#d5dfdc" stroke-width="2"/></pattern></defs>
+    ${[0, 50, 100].map(p => `<line x1="44" x2="${hours.length * step + 44}" y1="${h - p * 1.45}" y2="${h - p * 1.45}" stroke="#d5dfdc"/><text x="36" y="${h - p * 1.45 + 5}" text-anchor="end">${p}%</text>`).join("")}
+    ${hours.map((hour, i) => { const v = r.hours[hour], x = 44 + i * step + 11; if (!v) return `<rect x="${x}" y="${h - 145}" width="24" height="145" fill="url(#gap)"/><text x="${x + 12}" y="${h + 21}" text-anchor="middle">${hour}</text>`;
+      const p = Math.round(100 * v[1] / v[0]); return `<g><title>${p}% late, ${v[0]} stops recorded</title><path d="M${x} ${h}v${-Math.max(p * 1.45 - 4, 0)}q0 -4 4 -4h16q4 0 4 4v${Math.max(p * 1.45 - 4, 0)}z" fill="var(--late)"/><text class="strong" x="${x + 12}" y="${h - p * 1.45 - 12}" text-anchor="middle">${p}%</text><text class="strong" x="${x + 12}" y="${h + 21}" text-anchor="middle">${hour}</text></g>`; }).join("")}</svg>`;
+}
+function drawRoute() {
+  const r = current;
+  $("route").innerHTML = `<div class="route-head"><span class="plate">${esc(r.name)}</span><div><h2>${esc(r.sign)}</h2><p>${esc(r.long)}. ${r.trips} trips recorded today.</p></div></div>
+    <h3>Where the delay builds up</h3><p>Average delay at each stop towards ${esc(r.sign)}. Point at a stop to see its name.</p><p class="read" id="read">&nbsp;</p><div class="scroll" id="line">${lineChart(r)}</div>
+    <h3>When it runs late</h3><p>Share of stops reached more than 5 minutes late, by planned hour. Striped hours have not been recorded yet.</p><div class="scroll">${hourChart(r)}</div>`;
+  $("line").onpointerover = $("line").onfocusin = event => { const i = event.target.dataset?.i; if (i == null) return; const [name, n, d] = r.path[i]; $("read").textContent = `${name}: ${minutes(d)} on average, ${n} ${n === 1 ? "bus" : "buses"} recorded`; };
+}
+
+// ---------- coverage
+const recorded = new Set(D.slots);
+$("day").innerHTML = Array.from({ length: 108 }, (_, i) => `<i class="${recorded.has(i + 36) ? "yes" : ""}"></i>`).join("");
+const covered = D.slots.filter(s => s >= 36).length * 10;
+$("coverage").textContent = `About ${covered} minutes so far, all of them today after 17:30. That is enough to test the site, not to judge a route. The ranking becomes useful after a few days.`;
+$("day").setAttribute("aria-label", $("coverage").textContent);
+
+choose(current); addEventListener("resize", () => { resize(); $("line").innerHTML = lineChart(current); }); resize(); document.fonts.ready.then(paint);
+</script>
+</body>
+</html>
