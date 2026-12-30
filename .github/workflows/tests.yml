@@ -1,0 +1,61 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Collector, database, summaries and API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Create test settings
+        run: sed -e 's/^NTA_API_KEY=$/NTA_API_KEY=none/' -e 's/PASSWORD=$/PASSWORD=onlyfortests/' .env.example > .env
+      - name: Start PostgreSQL and Redis
+        run: docker compose up -d --wait db redis
+      - run: pip install -e ".[api,dev]"
+      - run: ./run_tests.sh
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --target test web
+
+  whole:
+    name: Everything together
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create test settings
+        run: sed -e 's/^NTA_API_KEY=$/NTA_API_KEY=none/' -e 's/PASSWORD=$/PASSWORD=onlyfortests/' .env.example > .env
+      - run: docker compose build
+      # The collector stays off: tests never call the NTA.
+      - run: docker compose up -d web
+      - name: The site reaches the API and the database
+        run: |
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8010/api/health
+          curl --fail --silent --show-error http://127.0.0.1:8010/api/v1/summary
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8010/
+      - name: Airflow can load the daily routine
+        run: docker compose run --rm --no-deps airflow python /opt/airflow/dags/bus_daily.py
+      - if: failure()
+        run: docker compose logs --tail 50

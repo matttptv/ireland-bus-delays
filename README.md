@@ -81,12 +81,11 @@ pip install -e ".[api,dev]"
 docker build --target test web
 ```
 
-The first two commands need Python 3.12 and the containers running.
+The first two commands need Python 3.12 or newer and the containers running. GitHub Actions runs everything on each push, and also starts the site, API and database together.
 
 ## Not done yet
 
 - Email confirmation and password recovery
-- Tests on every push with GitHub Actions
 - A public address with HTTPS
 
 ## Data
