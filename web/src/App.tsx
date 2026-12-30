@@ -36,8 +36,9 @@ export function App() {
   useEffect(() => { if (scroll.current && detail.data) { scroll.current = false; section.current?.scrollIntoView(); } }, [detail.data]);
 
   // The blind keeps the last route while the next one loads.
-  const [shown, setShown] = useState<RouteDetail | null>(null);
-  useEffect(() => { if (detail.data) setShown(detail.data); }, [detail.data]);
+  const [last, setLast] = useState<RouteDetail | null>(null);
+  useEffect(() => { if (detail.data) setLast(detail.data); }, [detail.data]);
+  const shown = detail.data ?? last;
   const sign: Sign | null = shown && { id: shown.route_id, name: shown.name, text: shown.directions[0]?.towards ?? shown.between ?? "" };
 
   // ---------- search
