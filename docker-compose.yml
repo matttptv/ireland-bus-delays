@@ -1,0 +1,99 @@
+name: ireland-bus-delays
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bus
+      POSTGRES_DB: bus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    ports: ["127.0.0.1:5441:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bus -d bus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:6381:6379"]
+  schema:
+    image: ireland-bus-delays-app
+    build: .
+    command: ["python", "-m", "busdelays.store"]
+    depends_on:
+      roles: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgresql://bus:${POSTGRES_PASSWORD}@db:5432/bus
+  api:
+    image: ireland-bus-delays-app
+    init: true
+    command: ["uvicorn", "--factory", "busdelays.api.app:from_settings", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]  # only the web service can reach this port
+    restart: unless-stopped
+    depends_on:
+      schema: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+    environment:
+      DATABASE_URL: postgresql://bus_api:${API_DB_PASSWORD}@db:5432/bus
+      REDIS_URL: redis://redis:6379/0
+      SITE_ORIGINS: ${SITE_ORIGINS:-http://localhost:8010,http://127.0.0.1:8010,http://localhost:5173}
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_started }
+    ports: ["127.0.0.1:8010:8080"]
+  collector:
+    image: ireland-bus-delays-app
+    init: true
+    restart: unless-stopped
+    depends_on:
+      schema: { condition: service_completed_successfully }
+    environment:
+      NTA_API_KEY: ${NTA_API_KEY:?set it in .env}
+      DATABASE_URL: postgresql://bus:${POSTGRES_PASSWORD}@db:5432/bus
+      RAW_KEEP_DAYS: ${RAW_KEEP_DAYS:-3}
+  # The API and Airflow have their own database users, each with only the access it needs.
+  roles:
+    image: postgres:17
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?set it in .env}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set it in .env}
+    entrypoint: ["bash", "-ec"]
+    command:
+      - |
+        run() { psql -h db -U bus -d bus -v ON_ERROR_STOP=1 "$$@"; }
+        for role in airflow bus_api; do
+          run -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$$role'" | grep -q 1 || echo "CREATE ROLE $$role LOGIN" | run
+        done
+        echo "ALTER ROLE airflow PASSWORD :'password'" | run -v password="$$AIRFLOW_DB_PASSWORD"
+        echo "ALTER ROLE bus_api PASSWORD :'password'" | run -v password="$$API_DB_PASSWORD"
+        run -tAc "SELECT 1 FROM pg_database WHERE datname = 'airflow'" | grep -q 1 || echo "CREATE DATABASE airflow OWNER airflow" | run
+  airflow:
+    build: { context: ., dockerfile: Dockerfile.airflow }
+    command: standalone
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      roles: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      DATABASE_URL: postgresql://bus:${POSTGRES_PASSWORD}@db:5432/bus
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@db:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__PARALLELISM: 2
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/state/passwords.json
+    volumes: ["state:/opt/state", "airflow_logs:/opt/airflow/logs"]
+volumes:
+  db:
+  state:
+  airflow_logs:
