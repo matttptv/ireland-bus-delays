@@ -150,3 +150,13 @@ test("only returning members are asked for, and an ended session signs them out"
   await waitFor(() => expect(localStorage.getItem("signed-in")).toBeNull());
   expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
 });
+
+test("the blind rolls from the old route to the new one, and later updates do not cut it", async () => {
+  const user = start();
+  await screen.findByRole("heading", { name: "39A City" });
+  await user.click(await screen.findByRole("button", { name: "Open route 16" }));
+  await screen.findByRole("heading", { name: "16 City" });
+  await user.type(screen.getByLabelText("Route number or place"), "1");
+  const leaves = [...document.querySelectorAll(".turning .leaf b")].map((leaf) => leaf.textContent);
+  expect(leaves).toEqual(["39A", "16"]);
+});

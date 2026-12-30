@@ -22,6 +22,6 @@ Feito em 30/12/2026, a partir do [protótipo](prototype/index.html). Código em 
 
 ## Prova
 
-- 24 testes do site (`docker build --target test web`) e 108 da coleta e da API (`run_tests.sh`).
+- 25 testes do site (`docker build --target test web`) e 108 da coleta e da API (`run_tests.sh`).
 - No navegador, em 1440 e 390 px: mapa, ranking, linha, tabela, criar conta, criar chave, salvar linha, recarregar e apagar a conta.
 - 65 consultas com endereço falso em cada uma: bloqueadas depois do limite.

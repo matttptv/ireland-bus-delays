@@ -75,7 +75,7 @@ The ranking stays empty until a route has 20 trips in a finished day.
 
 ## Tests
 
-108 tests cover the collector, database, summaries and API, on a real PostgreSQL and Redis. They never call the NTA. 24 more cover the site.
+108 tests cover the collector, database, summaries and API, on a real PostgreSQL and Redis. They never call the NTA. 25 more cover the site.
 
 ```
 pip install -e ".[api,dev]"
