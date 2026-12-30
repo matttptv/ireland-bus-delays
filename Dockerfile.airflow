@@ -1,0 +1,10 @@
+FROM apache/airflow:3.4.1-python3.12
+USER root
+RUN mkdir -p /opt/state /opt/busdelays && chown airflow:0 /opt/state
+USER airflow
+COPY pyproject.toml /opt/busdelays/
+COPY src /opt/busdelays/src
+COPY sql /opt/busdelays/sql
+RUN pip install --no-cache-dir "psycopg[binary]>=3.2,<4"
+ENV PYTHONPATH=/opt/busdelays/src
+COPY dags /opt/airflow/dags
